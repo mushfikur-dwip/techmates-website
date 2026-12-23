@@ -1258,26 +1258,27 @@
           <div class="form-card" id="form-card">
             <h3>Request a call</h3>
             <p>We'll use these details only to reply to your request.</p>
-            <form id="contact-form" novalidate>
+            <form id="contact-form" method="post" action="/api/contact" novalidate>
+              <input type="text" name="website" hidden tabindex="-1" autocomplete="off">
               <div class="form-grid">
                 <div class="field">
                   <label for="f-name">Full name</label>
-                  <input id="f-name" name="name" type="text" autocomplete="name" required aria-describedby="e-name">
+                  <input id="f-name" maxlength="120" name="name" type="text" autocomplete="name" required aria-describedby="e-name">
                   <span class="field__error" id="e-name">Enter your full name.</span>
                 </div>
                 <div class="field">
                   <label for="f-company">Company</label>
-                  <input id="f-company" name="company" type="text" autocomplete="organization" required aria-describedby="e-company">
+                  <input id="f-company" maxlength="160" name="company" type="text" autocomplete="organization" required aria-describedby="e-company">
                   <span class="field__error" id="e-company">Enter your company name.</span>
                 </div>
                 <div class="field">
                   <label for="f-email">Work email</label>
-                  <input id="f-email" name="email" type="email" autocomplete="email" required aria-describedby="e-email">
+                  <input id="f-email" maxlength="254" name="email" type="email" autocomplete="email" required aria-describedby="e-email">
                   <span class="field__error" id="e-email">Enter an email like name@company.com.</span>
                 </div>
                 <div class="field">
                   <label for="f-phone">Phone <span class="opt">(optional)</span></label>
-                  <input id="f-phone" name="phone" type="tel" autocomplete="tel">
+                  <input id="f-phone" maxlength="40" name="phone" type="tel" autocomplete="tel">
                 </div>
                 <div class="field">
                   <label for="f-service">Service you need</label>
@@ -1306,9 +1307,10 @@
                 </div>
                 <div class="field field--full">
                   <label for="f-message">What would you like help with? <span class="opt">(optional)</span></label>
-                  <textarea id="f-message" name="message"></textarea>
+                  <textarea id="f-message" maxlength="3000" name="message"></textarea>
                 </div>
               </div>
+              <p role="alert" id="send-error" hidden></p>
               <div class="form-actions">
                 <button class="btn btn--ink btn--block" type="submit">
                   Request a call
@@ -1494,13 +1496,37 @@
         input.addEventListener('input', () => { if (input.closest('.field').classList.contains('has-error')) check(input); });
         input.addEventListener('change', () => { if (input.tagName === 'SELECT') check(input); });
       });
-      form.addEventListener('submit', (e) => {
+      form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const invalid = Object.keys(rules).map((n) => form.elements[n]).filter((input) => !check(input));
         if (invalid.length) { invalid[0].focus(); return; }
 
-        /* Connect to your backend or form service here, e.g.:
-           fetch('/api/contact', { method: 'POST', body: new FormData(form) }) */
+        const button = form.querySelector('button[type="submit"]');
+        if (button.disabled) return;
+        const error = $('#send-error');
+        error.hidden = true;
+        button.disabled = true;
+        const label = button.firstChild;
+        const original = label.textContent;
+        label.textContent = 'Sending…';
+        try {
+          const response = await fetch('/api/contact', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(Object.fromEntries(new FormData(form)))
+          });
+          if (response.status === 429) throw new Error('limit');
+          if (!response.ok || !(await response.json()).ok) throw new Error('send');
+        } catch (err) {
+          error.textContent = err.message === 'limit'
+            ? 'Please wait a minute before trying again.'
+            : 'We couldn’t confirm your request. Please email info@techmatesit.com or call 01331638517.';
+          error.hidden = false;
+          return;
+        } finally {
+          button.disabled = false;
+          label.textContent = original;
+        }
         const firstName = form.elements.name.value.trim().split(/\s+/)[0];
         $('[data-success-text]').textContent = `Thanks, ${firstName}. We'll email you shortly to set up your call.`;
         card.classList.add('is-sent');
