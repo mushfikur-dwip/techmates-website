@@ -1496,6 +1496,9 @@
         input.addEventListener('input', () => { if (input.closest('.field').classList.contains('has-error')) check(input); });
         input.addEventListener('change', () => { if (input.tagName === 'SELECT') check(input); });
       });
+      // Keep the same request ID if the visitor retries after a timeout.
+      let requestId;
+      form.addEventListener('input', () => { requestId = undefined; });
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const invalid = Object.keys(rules).map((n) => form.elements[n]).filter((input) => !check(input));
@@ -1505,7 +1508,10 @@
         if (button.disabled) return;
         const error = $('#send-error');
         error.hidden = true;
-        button.disabled = true;
+        const data = Object.fromEntries(new FormData(form));
+        requestId ||= crypto.randomUUID?.();
+        const controls = Array.from(form.elements);
+        controls.forEach(control => { control.disabled = true; });
         const label = button.firstChild;
         const original = label.textContent;
         label.textContent = 'Sending…';
@@ -1513,7 +1519,8 @@
           const response = await fetch('/api/contact', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(Object.fromEntries(new FormData(form)))
+            signal: AbortSignal.timeout(18000),
+            body: JSON.stringify({ ...data, requestId })
           });
           if (response.status === 429) throw new Error('limit');
           if (!response.ok || !(await response.json()).ok) throw new Error('send');
@@ -1524,10 +1531,11 @@
           error.hidden = false;
           return;
         } finally {
-          button.disabled = false;
+          controls.forEach(control => { control.disabled = false; });
           label.textContent = original;
         }
-        const firstName = form.elements.name.value.trim().split(/\s+/)[0];
+        requestId = undefined;
+        const firstName = data.name.trim().split(/\s+/)[0];
         $('[data-success-text]').textContent = `Thanks, ${firstName}. We'll email you shortly to set up your call.`;
         card.classList.add('is-sent');
         $('.form-success', card).focus();

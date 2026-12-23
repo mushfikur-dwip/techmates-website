@@ -9,6 +9,8 @@ module.exports = async function contact(req, res) {
   if (req.headers['content-type']?.split(';')[0] !== 'application/json') return finish(415);
   const body = req.body;
   if (!body || body.website) return finish(400);
+  if (body.requestId !== undefined && (typeof body.requestId !== 'string' ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(body.requestId))) return finish(400);
   const fields = {};
   for (const [key, limit] of Object.entries(limits)) {
     const value = body[key] ?? '';
@@ -34,10 +36,14 @@ module.exports = async function contact(req, res) {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       signal: AbortSignal.timeout(10000),
-      headers: { Authorization: 'Bearer ' + RESEND_API_KEY, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: 'Bearer ' + RESEND_API_KEY.trim(),
+        'Content-Type': 'application/json',
+        ...(body.requestId && { 'Idempotency-Key': 'techmates/' + body.requestId })
+      },
       body: JSON.stringify({
         from: CONTACT_FROM || 'Techmates <onboarding@resend.dev>',
-        to: [CONTACT_TO],
+        to: [CONTACT_TO.trim()],
         reply_to: fields.email,
         subject: 'Techmates website | New call request',
         text: Object.entries(fields).map(([key, value]) => key + ': ' + (value || '—')).join('\n\n')
